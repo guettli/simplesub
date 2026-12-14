@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      # Installs the tools of mise.toml (go, prek, ...): the same versions as
+      # on a developer machine.
+      - uses: jdx/mise-action@v5
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.mod', 'mise.toml') }}
+          restore-keys: go-${{ runner.os }}-
+
+      - name: Run prek
+        # Fails if a hook changed files (go mod tidy).
+        run: prek run --all-files --show-diff-on-failure
