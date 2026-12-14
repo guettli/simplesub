@@ -1,7 +1,7 @@
 name: Auto Release
 
 # Releases a commit of main only after CI passed for it, so a failing check
-# (tests, API compatibility) blocks the release, and no release tag exists
+# (tests, lint) blocks the release, and no release tag exists
 # while CI checks the commit.
 on:
   workflow_run:
@@ -30,7 +30,6 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-
 
       - name: Check that CI passed and HEAD is the tip of main
         id: ci
@@ -95,7 +94,6 @@ jobs:
             git tag "$NEW_TAG"
             git push origin "$NEW_TAG"
           fi
-
 
       - name: Create GitHub Release
         if: steps.check.outputs.new_release == 'true'

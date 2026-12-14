@@ -9,7 +9,8 @@ any other values), like `envsubst`, but strict:
   variable that is set to `""` is fine.
 - **NAME is 1 to 64 characters `a-z`, `A-Z`, `0-9` and `_`.** Anything else
   after `${` is an error: `${A:-default}`, `${a.b}`, `${ A }`, `${}`, a
-  missing `}`. There are no defaults and no escape.
+  missing `}`. There are no defaults and no escape: `$${A}` is `$` followed
+  by the value of `A`.
 - **All errors at once**, with their line numbers.
 - **No dependencies**, only the Go standard library.
 
@@ -27,9 +28,11 @@ go get github.com/guettli/simplesub
 ```
 
 ```go
-out, err := simplesub.SubstituteEnv(data) // environment variables
+// environment variables
+out, err := simplesub.SubstituteEnv(data)
 
-out, err := simplesub.Substitute(data, func(name string) (string, bool) {
+// or your own values
+out, err = simplesub.Substitute(data, func(name string) (string, bool) {
 	v, ok := vars[name]
 	return v, ok
 })
@@ -37,19 +40,17 @@ out, err := simplesub.Substitute(data, func(name string) (string, bool) {
 
 On a problem, `err` is a `simplesub.Errors`: a list of `*simplesub.Error`
 with `Line`, and `Name` (variable not set) or `Placeholder` (invalid
-placeholder as written). Use it to add the file name to the messages:
+placeholder as written). `e.Error()` is `line N: ...`, `e.Message()` is the
+same without the line, to add the file name:
 
 ```go
 var errs simplesub.Errors
 if errors.As(err, &errs) {
 	for _, e := range errs {
-		fmt.Printf("%s:%d: %s\n", path, e.Line, e)
+		fmt.Printf("%s:%d: %s\n", path, e.Line, e.Message())
 	}
 }
 ```
-
-[kubenorm](https://github.com/guettli/kubenorm) uses simplesub for
-`kubenorm norm --envsubst`.
 
 ## Development
 

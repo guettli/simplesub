@@ -3,8 +3,9 @@
 // own with an empty command allowlist: no postUpgradeTasks.
 //
 // simplesub has no Go dependencies. Renovate updates the GitHub Actions
-// (pinned by commit SHA) and the mise tools (mise.toml): weekly, grouped,
-// 14 days after a release, no automerge.
+// (helpers:pinGitHubActionDigests pins them by commit SHA) and the mise
+// tools (mise.toml): weekly, grouped, 14 days after a release, no
+// automerge.
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", "helpers:pinGitHubActionDigests"],

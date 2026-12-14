@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func lookupMap(m map[string]string) func(string) (string, bool) {
@@ -22,6 +23,7 @@ func TestSubstitute(t *testing.T) {
 
 	for _, tc := range []struct{ in, want string }{
 		{"", ""},
+		{"${EMPTY}", ""},
 		{"no placeholders", "no placeholders"},
 		{"a: ${A}\n", "a: x\n"},
 		{"${A}${b_2}", "xy"},
@@ -54,6 +56,8 @@ func TestSubstitute_Errors(t *testing.T) {
 		"dot: ${a.b}",
 		"space: ${ A }",
 		"open: ${A",
+		"umlaut: ${ä}",
+		"long-open: ${" + strings.Repeat("x", MaxNameLen+1),
 		"end: ${",
 	}, "\n")
 
@@ -76,7 +80,9 @@ func TestSubstitute_Errors(t *testing.T) {
 		{Line: 7, Placeholder: "${a.b}"},
 		{Line: 8, Placeholder: "${ A }"},
 		{Line: 9, Placeholder: "${A"},
-		{Line: 10, Placeholder: "${"},
+		{Line: 10, Placeholder: "${ä}"},
+		{Line: 11, Placeholder: "${" + strings.Repeat("x", MaxNameLen+1)},
+		{Line: 12, Placeholder: "${"},
 	}
 
 	if len(errs) != len(want) {
@@ -97,6 +103,39 @@ func TestSubstitute_Errors(t *testing.T) {
 		if !strings.Contains(msg, s) {
 			t.Errorf("missing %q in:\n%s", s, msg)
 		}
+	}
+}
+
+func TestSubstitute_EmptyResultIsNotNil(t *testing.T) {
+	t.Parallel()
+
+	for _, in := range []string{"", "${EMPTY}"} {
+		got, err := Substitute([]byte(in), lookupMap(map[string]string{"EMPTY": ""}))
+		if err != nil || got == nil {
+			t.Errorf("%q: got %#v, %v", in, got, err)
+		}
+	}
+}
+
+func TestErrors_Unwrap(t *testing.T) {
+	t.Parallel()
+
+	_, err := Substitute([]byte("${A}"), lookupMap(nil))
+
+	var e *Error
+	if !errors.As(err, &e) || e.Name != "A" || e.Message() != "variable A is not set" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestSubstitute_CutKeepsUTF8(t *testing.T) {
+	t.Parallel()
+
+	_, err := Substitute([]byte("${a"+strings.Repeat("ü", 60)+"}"), lookupMap(nil))
+
+	var e *Error
+	if !errors.As(err, &e) || !utf8.ValidString(e.Placeholder) || !strings.HasSuffix(e.Placeholder, "...") {
+		t.Fatalf("got %v", err)
 	}
 }
 

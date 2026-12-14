@@ -6,7 +6,8 @@
 //   - NAME consists of 1 to MaxNameLen characters a-z, A-Z, 0-9 and _.
 //   - A variable that is not set is an error. A variable set to "" is fine.
 //   - ${ that is not followed by a valid NAME and } is an error, for example
-//     ${A:-default}, ${a.b} or ${}. There are no defaults and no escape.
+//     ${A:-default}, ${a.b} or ${}. There are no defaults and no escape:
+//     $${A} is $ followed by the value of A.
 //
 // All errors of the input are reported at once, with their line numbers.
 package simplesub
@@ -16,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
 
 // MaxNameLen is the maximum length of NAME in ${NAME}.
@@ -29,18 +31,25 @@ type Error struct {
 	// placeholder.
 	Name string
 	// Placeholder is the invalid placeholder as written, up to the next }
-	// on the same line, for example "${A:-x}". It is empty for a variable
-	// that is not set.
+	// on the same line, for example "${A:-x}"; cut to 80 bytes after ${
+	// plus "...". It is empty for a variable that is not set.
 	Placeholder string
 }
 
+// Error returns "line N: " and the Message.
 func (e *Error) Error() string {
+	return fmt.Sprintf("line %d: %s", e.Line, e.Message())
+}
+
+// Message describes the problem without the line, for callers that print
+// their own position, for example "file.yaml:3: " + e.Message().
+func (e *Error) Message() string {
 	if e.Name != "" {
-		return fmt.Sprintf("line %d: variable %s is not set", e.Line, e.Name)
+		return fmt.Sprintf("variable %s is not set", e.Name)
 	}
 
-	return fmt.Sprintf("line %d: invalid placeholder %q: ${ must be followed by a name (1 to %d characters a-z, A-Z, 0-9, _) and }",
-		e.Line, e.Placeholder, MaxNameLen)
+	return fmt.Sprintf("invalid placeholder %q: ${ must be followed by a name (1 to %d characters a-z, A-Z, 0-9, _) and }",
+		e.Placeholder, MaxNameLen)
 }
 
 // Errors are all problems in the input, in the order of their position.
@@ -55,9 +64,19 @@ func (e Errors) Error() string {
 	return strings.Join(msgs, "\n")
 }
 
+// Unwrap returns the single errors, for errors.As and errors.Is.
+func (e Errors) Unwrap() []error {
+	errs := make([]error, len(e))
+	for i, err := range e {
+		errs[i] = err
+	}
+
+	return errs
+}
+
 // Substitute replaces every ${NAME} in data with the value lookup returns
-// for NAME. If there is a problem, the error is of type Errors and the
-// returned data is nil.
+// for NAME. The result is never nil on success. If there is a problem, the
+// error is of type Errors and the returned data is nil.
 func Substitute(data []byte, lookup func(name string) (string, bool)) ([]byte, error) {
 	var (
 		out  bytes.Buffer
@@ -103,6 +122,10 @@ func Substitute(data []byte, lookup func(name string) (string, bool)) ([]byte, e
 		return nil, errs
 	}
 
+	if out.Len() == 0 {
+		return []byte{}, nil
+	}
+
 	return out.Bytes(), nil
 }
 
@@ -128,7 +151,7 @@ func isNameChar(c byte) bool {
 
 // invalidPlaceholder returns "${" and the text after it up to and including
 // the next }, but not beyond the end of the line and not more than 80
-// bytes.
+// bytes, never in the middle of a UTF-8 character.
 func invalidPlaceholder(rest []byte) string {
 	const maxLen = 80
 
@@ -145,6 +168,10 @@ func invalidPlaceholder(rest []byte) string {
 
 	if end > maxLen {
 		end = maxLen
+		for end > 0 && !utf8.RuneStart(rest[end]) {
+			end--
+		}
+
 		suffix = "..."
 	}
 
